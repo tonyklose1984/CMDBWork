@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="card" style="max-width:860px;margin:0 auto;">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">编辑服务器资产 · {{ server.host }}</h2>
+            <div class="card-sub">IP: {{ server.ip }} · ID #{{ server.id }}</div>
+        </div>
+        <a href="{% url 'server_detail' server.id %}" class="btn btn-ghost btn-sm">&larr; 返回详情</a>
+    </div>
+    <form method="post">
+        {% csrf_token %}
+        <div class="card-body">
+            <div class="grid-2" style="margin-bottom:0;gap:14px;">
+                {% for field in form %}
+                <div class="form-group" {% if field.name == 'notes' or field.name == 'tags' %}style="grid-column:1 / -1;"{% endif %}>
+                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% if field.errors %}<div style="color:#fb7185;font-size:12px;margin-top:4px;">{{ field.errors|striptags }}</div>{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        <div class="modal-footer">
+            <a href="{% url 'server_detail' server.id %}" class="btn btn-ghost">取消</a>
+            <button type="submit" class="btn btn-primary">保存修改</button>
+        </div>
+    </form>
+</div>
+{% endblock %}

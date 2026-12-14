@@ -1,0 +1,77 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>登录 · CMDBWork v2.0</title>
+    <link rel="stylesheet" href="{% static 'css/cmdb.css' %}">
+</head>
+<body class="auth-page">
+<div class="auth-card">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:22px;">
+        <div class="brand-logo">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2">
+                <rect x="2" y="3" width="20" height="7" rx="2"/>
+                <rect x="2" y="14" width="20" height="7" rx="2"/>
+                <line x1="6" y1="6.5" x2="6.01" y2="6.5"/>
+                <line x1="6" y1="17.5" x2="6.01" y2="17.5"/>
+            </svg>
+        </div>
+        <div>
+            <div class="brand-title">CMDBWork <span class="brand-version">v2.0</span></div>
+            <div class="brand-sub">现代化运维资产与监控管理平台</div>
+        </div>
+    </div>
+
+    {% if messages %}
+    <div class="flash-stack">
+        {% for msg in messages %}
+        <div class="alert alert-{% if msg.tags == 'error' %}error{% elif msg.tags == 'success' %}success{% else %}info{% endif %}">
+            <span>{{ msg }}</span>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if error %}
+    <div class="alert alert-error" style="margin-bottom:14px;">{{ error }}</div>
+    {% endif %}
+
+    <form method="post" action="{% url 'login' %}">
+        {% csrf_token %}
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+        <div class="form-group">
+            <label class="form-label" for="id_username">账号</label>
+            <input id="id_username" type="text" name="username" class="input" placeholder="请输入用户名" required autofocus>
+        </div>
+        <div class="form-group">
+            <label class="form-label" for="id_password">密码</label>
+            <input id="id_password" type="password" name="password" class="input" placeholder="请输入密码" required>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;padding:10px;margin-top:6px;">
+            登录运维控制台
+        </button>
+    </form>
+
+    <div style="text-align:center;margin-top:14px;font-size:12.5px;color:var(--text-secondary);">
+        还没有账号？<a href="{% url 'register' %}">立即注册</a>
+    </div>
+
+    <div class="demo-accounts">
+        <div style="font-size:11.5px;color:var(--text-muted);">演示账号（点击快速填充，需先运行 <code class="mono">seed_cmdb</code>）：</div>
+        <div class="demo-pill-row">
+            <button type="button" class="btn btn-ghost btn-sm" onclick="fillDemo('admin','Admin@123456')">管理员 admin</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="fillDemo('tony_ops','Ops@123456')">运维 tony_ops</button>
+            <button type="button" class="btn btn-ghost btn-sm" onclick="fillDemo('guest','Guest@123456')">访客 guest</button>
+        </div>
+    </div>
+</div>
+<script>
+function fillDemo(u, p) {
+    document.getElementById("id_username").value = u;
+    document.getElementById("id_password").value = p;
+}
+</script>
+</body>
+</html>

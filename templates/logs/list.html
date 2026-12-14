@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header" style="flex-wrap:wrap;">
+        <div>
+            <h2 class="card-title">操作审计日志 <span class="badge badge-muted">{{ total_count }} 条</span></h2>
+            <div class="card-sub">全链路记录登录、资产变更、SSH 远程执行、Agent 采集与权限操作</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a href="{% url 'log_export' %}?format=csv" class="btn btn-ghost btn-sm">导出 CSV</a>
+            <a href="{% url 'log_export' %}?format=json" target="_blank" class="btn btn-ghost btn-sm">导出 JSON</a>
+            {% if request.user.can_operate %}
+            <button type="button" class="btn btn-primary btn-sm" data-modal-open="create-log-modal">+ 手动登记运维记录</button>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card-body" style="padding-bottom:8px;">
+        <form method="get" class="filter-bar">
+            <input type="text" name="q" value="{{ q }}" class="input search-input" placeholder="搜索操作人、操作内容、目标主机或输出详情...">
+            <select name="category" class="input">
+                <option value="">全部分类</option>
+                {% for val, label in category_choices %}
+                <option value="{{ val }}" {% if category == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <select name="level" class="input">
+                <option value="">全部级别</option>
+                {% for val, label in level_choices %}
+                <option value="{{ val }}" {% if level == val %}selected{% endif %}>{{ val }} ({{ label }})</option>
+                {% endfor %}
+            </select>
+            <select name="status" class="input">
+                <option value="">全部状态</option>
+                {% for val, label in status_choices %}
+                <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-ghost">筛选</button>
+            {% if q or category or level or status %}
+            <a href="{% url 'log_list' %}" class="btn btn-ghost btn-sm">重置</a>
+            {% endif %}
+        </form>
+    </div>
+
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>时间</th>
+                    <th>操作人 / IP</th>
+                    <th>分类 / 级别</th>
+                    <th>目标对象</th>
+                    <th>操作摘要与详情</th>
+                    <th>结果</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for item in page_obj %}
+                <tr>
+                    <td class="mono" style="font-size:11.5px;color:var(--text-muted);white-space:nowrap;">{{ item.time|date:"Y-m-d H:i:s" }}</td>
+                    <td>
+                        <div style="font-weight:600;">{{ item.user }}</div>
+                        {% if item.ip_address %}<div class="mono" style="font-size:11px;color:var(--text-muted);">{{ item.ip_address }}</div>{% endif %}
+                    </td>
+                    <td style="white-space:nowrap;">
+                        <span class="badge badge-indigo">{{ item.get_category_display }}</span>
+                        <span class="badge badge-{{ item.level|lower }}">{{ item.level }}</span>
+                    </td>
+                    <td class="mono" style="font-size:12px;">{{ item.target|default:"-" }}</td>
+                    <td style="max-width:440px;">
+                        <div style="font-weight:500;">{{ item.operation }}</div>
+                        {% if item.detail %}
+                        <details style="margin-top:4px;">
+                            <summary style="cursor:pointer;font-size:11.5px;color:var(--cyan);">展开执行详情</summary>
+                            <pre class="code-box" style="margin-top:6px;white-space:pre-wrap;">{{ item.detail }}</pre>
+                        </details>
+                        {% endif %}
+                    </td>
+                    <td><span class="badge badge-{{ item.status }}">{{ item.get_status_display }}</span></td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:38px;">暂无匹配的审计日志</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination">
+        <span>第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页（共 {{ total_count }} 条）</span>
+        <div class="pagination-links">
+            {% if page_obj.has_previous %}
+            <a class="btn btn-ghost btn-sm" href="?page={{ page_obj.previous_page_number }}&q={{ q }}&category={{ category }}&level={{ level }}&status={{ status }}">上一页</a>
+            {% endif %}
+            {% if page_obj.has_next %}
+            <a class="btn btn-ghost btn-sm" href="?page={{ page_obj.next_page_number }}&q={{ q }}&category={{ category }}&level={{ level }}&status={{ status }}">下一页</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+{% if request.user.can_operate %}
+<div class="modal-backdrop" id="create-log-modal">
+    <div class="modal-panel" style="max-width:520px;">
+        <div class="modal-header">
+            <h3 class="card-title">手动登记运维审计记录</h3>
+            <button type="button" class="btn btn-ghost btn-icon" data-modal-close>&times;</button>
+        </div>
+        <form method="post" action="{% url 'log_create' %}">
+            {% csrf_token %}
+            <div class="modal-body">
+                {% for field in create_form %}
+                <div class="form-group">
+                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                </div>
+                {% endfor %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-modal-close>取消</button>
+                <button type="submit" class="btn btn-primary">提交记录</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header" style="flex-wrap:wrap;">
+        <div>
+            <h2 class="card-title">全部服务器资产 <span class="badge badge-muted">{{ total_count }} 台</span></h2>
+            <div class="card-sub">支持跨平台 Agent 自动上报、手动录入、批量筛选与 CSV 导出</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a href="{% url 'server_export_csv' %}" class="btn btn-ghost btn-sm">导出 CSV</a>
+            {% if request.user.can_operate %}
+            <button type="button" class="btn btn-primary btn-sm" data-modal-open="create-server-modal">+ 新增服务器</button>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card-body" style="padding-bottom:8px;">
+        <form method="get" class="filter-bar">
+            <input type="text" name="q" value="{{ q }}" class="input search-input" placeholder="搜索主机名、IP、系统、机房或标签...">
+            <select name="env" class="input">
+                <option value="">全部环境</option>
+                {% for val, label in env_choices %}
+                <option value="{{ val }}" {% if env == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <select name="status" class="input">
+                <option value="">全部状态</option>
+                {% for val, label in status_choices %}
+                <option value="{{ val }}" {% if status == val %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+            <button type="submit" class="btn btn-ghost">筛选</button>
+            {% if q or env or status %}
+            <a href="{% url 'server_list' %}" class="btn btn-ghost btn-sm">重置</a>
+            {% endif %}
+        </form>
+    </div>
+
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>主机名 / 标签</th>
+                    <th>IP / 机房</th>
+                    <th>环境 / 状态</th>
+                    <th>规格配置</th>
+                    <th>实时 CPU</th>
+                    <th>实时内存</th>
+                    <th>最近心跳</th>
+                    <th style="text-align:right;">操作</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for srv, latest in servers_with_metrics %}
+                <tr>
+                    <td>
+                        <div style="display:flex;align-items:center;gap:6px;">
+                            <a href="{% url 'server_detail' srv.id %}" style="font-weight:600;">{{ srv.host }}</a>
+                            {% if srv.is_local %}<span class="badge badge-local">本机</span>{% endif %}
+                            {% if srv.is_demo %}<span class="badge badge-indigo">演示</span>{% endif %}
+                        </div>
+                        <div style="margin-top:3px;">
+                            {% for tag in srv.tag_list %}<span class="tag-chip">{{ tag }}</span>{% endfor %}
+                        </div>
+                    </td>
+                    <td>
+                        <div class="mono" style="font-weight:500;">{{ srv.ip }}</div>
+                        <div style="font-size:11.5px;color:var(--text-muted);">{{ srv.region|default:"默认机房" }}</div>
+                    </td>
+                    <td>
+                        <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
+                            <span class="badge badge-{{ srv.env }}">{{ srv.get_env_display }}</span>
+                            <span class="badge badge-{{ srv.status }}"><span class="badge-dot"></span>{{ srv.get_status_display }}</span>
+                        </div>
+                    </td>
+                    <td>
+                        <div style="font-size:12.5px;">{{ srv.system|default:"-" }}</div>
+                        <div class="mono" style="font-size:11.5px;color:var(--text-muted);">{{ srv.cpu_cores }}C · {{ srv.mem|default:"-" }} · {{ srv.disk|default:"-" }}</div>
+                    </td>
+                    <td>
+                        {% if latest %}
+                        <div class="meter-wrap">
+                            <div class="meter-track"><div class="meter-fill {% if latest.cpuload >= 80 %}crit{% elif latest.cpuload >= 60 %}warn{% endif %}" style="width:{{ latest.cpuload }}%;"></div></div>
+                            <span class="meter-text">{{ latest.cpuload|floatformat:1 }}%</span>
+                        </div>
+                        {% else %}<span style="color:var(--text-muted);">--</span>{% endif %}
+                    </td>
+                    <td>
+                        {% if latest %}
+                        <div class="meter-wrap">
+                            <div class="meter-track"><div class="meter-fill {% if latest.memload >= 85 %}crit{% elif latest.memload >= 70 %}warn{% endif %}" style="width:{{ latest.memload }}%;"></div></div>
+                            <span class="meter-text">{{ latest.memload|floatformat:1 }}%</span>
+                        </div>
+                        {% else %}<span style="color:var(--text-muted);">--</span>{% endif %}
+                    </td>
+                    <td class="mono" style="font-size:11.5px;color:var(--text-muted);white-space:nowrap;">
+                        {% if srv.last_heartbeat %}{{ srv.last_heartbeat|date:"m-d H:i:s" }}{% else %}未上报{% endif %}
+                    </td>
+                    <td style="text-align:right;white-space:nowrap;">
+                        <a href="{% url 'server_detail' srv.id %}" class="btn btn-ghost btn-sm">详情</a>
+                        <a href="{% url 'web_shell' %}?server_id={{ srv.id }}" class="btn btn-ghost btn-sm">终端</a>
+                        {% if request.user.can_operate %}
+                        <a href="{% url 'server_edit' srv.id %}" class="btn btn-ghost btn-sm">编辑</a>
+                        <form method="post" action="{% url 'server_delete' srv.id %}" style="display:inline;" onsubmit="return confirm('确认删除主机 {{ srv.host }} 及其所有历史监控数据？');">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-danger btn-sm">删除</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% empty %}
+                <tr>
+                    <td colspan="8" style="text-align:center;padding:42px;color:var(--text-muted);">
+                        暂无符合条件的服务器资产，点击右上角「一键采集本机」或「+ 新增服务器」立即纳管。
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div class="pagination">
+        <span>第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页（共 {{ total_count }} 台）</span>
+        <div class="pagination-links">
+            {% if page_obj.has_previous %}
+            <a class="btn btn-ghost btn-sm" href="?page={{ page_obj.previous_page_number }}&q={{ q }}&env={{ env }}&status={{ status }}">上一页</a>
+            {% endif %}
+            {% if page_obj.has_next %}
+            <a class="btn btn-ghost btn-sm" href="?page={{ page_obj.next_page_number }}&q={{ q }}&env={{ env }}&status={{ status }}">下一页</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<!-- Create Server Modal -->
+{% if request.user.can_operate %}
+<div class="modal-backdrop" id="create-server-modal">
+    <div class="modal-panel">
+        <div class="modal-header">
+            <h3 class="card-title">新增服务器资产</h3>
+            <button type="button" class="btn btn-ghost btn-icon" data-modal-close>&times;</button>
+        </div>
+        <form method="post" action="{% url 'server_create' %}">
+            {% csrf_token %}
+            <div class="modal-body">
+                <div class="grid-2" style="margin-bottom:0;gap:12px;">
+                    {% for field in create_form %}
+                    <div class="form-group" {% if field.name == 'notes' or field.name == 'tags' %}style="grid-column:1 / -1;"{% endif %}>
+                        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-modal-close>取消</button>
+                <button type="submit" class="btn btn-primary">确认纳管</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
