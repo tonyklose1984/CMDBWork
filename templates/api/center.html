@@ -1,0 +1,181 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="grid-2">
+    <!-- Token Management -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">API Token 密钥管理</h2>
+                <div class="card-sub">用于跨平台 Agent (<code class="mono">getInfo.py</code>) 与外部系统 Bearer 鉴权</div>
+            </div>
+            {% if request.user.can_operate %}
+            <button type="button" class="btn btn-primary btn-sm" data-modal-open="create-token-modal">+ 生成新 Token</button>
+            {% endif %}
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>名称 / Token</th>
+                        <th>状态 / 调用次数</th>
+                        <th style="text-align:right;">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for tok in tokens %}
+                    <tr>
+                        <td>
+                            <div style="font-weight:600;">{{ tok.name }}</div>
+                            <div class="mono" style="font-size:11.5px;color:var(--cyan);margin-top:2px;">{{ tok.masked_token }}</div>
+                        </td>
+                        <td>
+                            {% if tok.is_active %}
+                            <span class="badge badge-online">启用中</span>
+                            {% else %}
+                            <span class="badge badge-offline">已停用</span>
+                            {% endif %}
+                            <div class="mono" style="font-size:11px;color:var(--text-muted);margin-top:3px;">调用 {{ tok.call_count }} 次</div>
+                        </td>
+                        <td style="text-align:right;white-space:nowrap;">
+                            <button type="button" class="btn btn-ghost btn-sm" data-copy="{{ tok.token }}">复制</button>
+                            {% if request.user.can_operate %}
+                            <form method="post" action="{% url 'token_toggle' tok.id %}" style="display:inline;">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-ghost btn-sm">{% if tok.is_active %}停用{% else %}启用{% endif %}</button>
+                            </form>
+                            <form method="post" action="{% url 'token_delete' tok.id %}" style="display:inline;" onsubmit="return confirm('确认吊销并删除该 Token？');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-danger btn-sm">吊销</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="3" style="text-align:center;color:var(--text-muted);padding:26px;">暂无 API Token，请点击右上角生成</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Cross-Platform Agent Quickstart -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">跨平台采集 Agent 快速接入</h2>
+                <div class="card-sub">Python 3 兼容 Windows / Linux / macOS，支持单次与周期心跳上报</div>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="form-group">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="form-label" style="margin:0;">1. 单次采集并上报本机资产 + 实时监控</span>
+                    <button type="button" class="btn btn-ghost btn-sm" data-copy="python getInfo.py --server {{ base_url }} --token {% if sample_token %}{{ sample_token.token }}{% else %}YOUR_TOKEN{% endif %}">复制命令</button>
+                </div>
+                <div class="code-box">python getInfo.py --server {{ base_url }} --token {% if sample_token %}{{ sample_token.token }}{% else %}YOUR_TOKEN{% endif %}</div>
+            </div>
+
+            <div class="form-group">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="form-label" style="margin:0;">2. 守护模式（每 30 秒持续心跳上报生产服务器）</span>
+                    <button type="button" class="btn btn-ghost btn-sm" data-copy="python getInfo.py --server {{ base_url }} --token {% if sample_token %}{{ sample_token.token }}{% else %}YOUR_TOKEN{% endif %} --env prod --region 华东机房 --interval 30">复制命令</button>
+                </div>
+                <div class="code-box">python getInfo.py --server {{ base_url }} --token {% if sample_token %}{{ sample_token.token }}{% else %}YOUR_TOKEN{% endif %} --env prod --region 华东机房 --interval 30</div>
+            </div>
+
+            <div class="form-group" style="margin-bottom:0;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                    <span class="form-label" style="margin:0;">3. 使用 curl 查询全部资产 JSON</span>
+                    <button type="button" class="btn btn-ghost btn-sm" data-copy='curl -H "Authorization: Bearer {% if sample_token %}{{ sample_token.token }}{% else %}YOUR_TOKEN{% endif %}" {{ base_url }}/api/v1/servers/'>复制命令</button>
+                </div>
+                <div class="code-box">curl -H "Authorization: Bearer {% if sample_token %}{{ sample_token.token }}{% else %}YOUR_TOKEN{% endif %}" {{ base_url }}/api/v1/servers/</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- REST API Reference -->
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">CMDBWork v2.0 REST API 端点参考</h2>
+            <div class="card-sub">支持 Bearer Token（Agent / 外部集成）或 Session + CSRF（控制台内部）鉴权</div>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>方法</th>
+                    <th>端点路径</th>
+                    <th>鉴权方式</th>
+                    <th>功能说明</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td><span class="badge badge-online">POST</span></td>
+                    <td class="mono">/api/v1/agent/report</td>
+                    <td>Bearer Token / Session</td>
+                    <td>接收 Agent JSON（或兼容 2017 表单格式），智能 Upsert 主机资产并记录监控采样点</td>
+                </tr>
+                <tr>
+                    <td><span class="badge badge-info">GET</span></td>
+                    <td class="mono">/api/v1/servers/</td>
+                    <td>Bearer Token / Session</td>
+                    <td>获取所有纳管服务器资产清单与最新一次 CPU/内存/磁盘监控指标</td>
+                </tr>
+                <tr>
+                    <td><span class="badge badge-info">GET</span></td>
+                    <td class="mono">/api/v1/servers/&lt;id&gt;/metrics/</td>
+                    <td>Session</td>
+                    <td>获取指定主机按时间正序排列的时序指标，用于 ECharts 折线面积图渲染</td>
+                </tr>
+                <tr>
+                    <td><span class="badge badge-online">POST</span></td>
+                    <td class="mono">/api/v1/servers/&lt;id&gt;/collect/</td>
+                    <td>Session + CSRF (运维+)</td>
+                    <td>触发指定主机的即时采集（本机 psutil / SSH 远端 vmstat+free+df / 演示采样）</td>
+                </tr>
+                <tr>
+                    <td><span class="badge badge-online">POST</span></td>
+                    <td class="mono">/api/v1/ssh/execute/</td>
+                    <td>Session + CSRF (运维+)</td>
+                    <td>使用加密托管凭据或临时凭据通过 Paramiko 执行远程命令并自动写入审计日志</td>
+                </tr>
+                <tr>
+                    <td><span class="badge badge-info">GET</span></td>
+                    <td class="mono">/api/v1/dashboard/stats/</td>
+                    <td>Session</td>
+                    <td>获取控制台实时汇总 KPI 统计数据</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% if request.user.can_operate %}
+<div class="modal-backdrop" id="create-token-modal">
+    <div class="modal-panel" style="max-width:440px;">
+        <div class="modal-header">
+            <h3 class="card-title">生成新的 API Token</h3>
+            <button type="button" class="btn btn-ghost btn-icon" data-modal-close>&times;</button>
+        </div>
+        <form method="post" action="{% url 'token_create' %}">
+            {% csrf_token %}
+            <div class="modal-body">
+                <div class="form-group">
+                    <label class="form-label" for="id_token_name">Token 备注名称</label>
+                    <input id="id_token_name" type="text" name="name" class="input" placeholder="如：生产华东区采集 Agent" required>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-modal-close>取消</button>
+                <button type="submit" class="btn btn-primary">立即生成</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

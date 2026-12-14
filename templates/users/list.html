@@ -1,0 +1,177 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="grid-2-1">
+    <!-- Users Table -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">系统用户与 RBAC 角色管理</h2>
+                <div class="card-sub">已升级 Django PBKDF2 密码哈希，彻底移除旧版明文/MD5 展示风险</div>
+            </div>
+            {% if request.user.is_admin_role %}
+            <button type="button" class="btn btn-primary btn-sm" data-modal-open="create-user-modal">+ 新增用户</button>
+            {% endif %}
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>用户 / 部门</th>
+                        <th>联系方式</th>
+                        <th>角色与运维组</th>
+                        <th>状态</th>
+                        <th style="text-align:right;">管理</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for u in users %}
+                    <tr>
+                        <td>
+                            <div style="font-weight:600;">{{ u.username }} {% if u.is_superuser %}<span class="badge badge-prod">SU</span>{% endif %}</div>
+                            <div style="font-size:11.5px;color:var(--text-muted);">{{ u.department|default:"未分配部门" }}</div>
+                        </td>
+                        <td>
+                            <div style="font-size:12.5px;">{{ u.email|default:"-" }}</div>
+                            <div class="mono" style="font-size:11.5px;color:var(--text-muted);">{{ u.phone|default:"-" }}</div>
+                        </td>
+                        <td>
+                            {% if request.user.is_admin_role %}
+                            <form method="post" action="{% url 'user_update_role' u.id %}" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                                {% csrf_token %}
+                                <select name="role" class="input" style="width:auto;padding:4px 8px;font-size:12px;">
+                                    {% for rv, rl in role_choices %}
+                                    <option value="{{ rv }}" {% if u.role == rv %}selected{% endif %}>{{ rl }}</option>
+                                    {% endfor %}
+                                </select>
+                                <select name="ops_group" class="input" style="width:auto;padding:4px 8px;font-size:12px;">
+                                    <option value="">无分组</option>
+                                    {% for g in groups %}
+                                    <option value="{{ g.id }}" {% if u.ops_group_id == g.id %}selected{% endif %}>{{ g.name }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="submit" class="btn btn-ghost btn-sm">应用</button>
+                            </form>
+                            {% else %}
+                            <span class="badge badge-indigo">{{ u.get_role_display }}</span>
+                            {% if u.ops_group %}<span class="tag-chip">{{ u.ops_group.name }}</span>{% endif %}
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if u.is_active %}
+                            <span class="badge badge-online"><span class="badge-dot"></span>正常</span>
+                            {% else %}
+                            <span class="badge badge-offline">已禁用</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align:right;">
+                            {% if request.user.is_admin_role and u.id != request.user.id %}
+                            <form method="post" action="{% url 'user_toggle_active' u.id %}" style="display:inline;">
+                                {% csrf_token %}
+                                <button type="submit" class="btn {% if u.is_active %}btn-danger{% else %}btn-emerald{% endif %} btn-sm">
+                                    {% if u.is_active %}禁用{% else %}启用{% endif %}
+                                </button>
+                            </form>
+                            {% else %}
+                            <span style="font-size:12px;color:var(--text-muted);">{% if u.id == request.user.id %}当前账号{% else %}只读{% endif %}</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- OpsGroups Card -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">运维分组</h2>
+                <div class="card-sub">团队组织与权限边界</div>
+            </div>
+            {% if request.user.is_admin_role %}
+            <button type="button" class="btn btn-ghost btn-sm" data-modal-open="create-group-modal">+ 新建组</button>
+            {% endif %}
+        </div>
+        <div class="card-body" style="display:flex;flex-direction:column;gap:10px;">
+            {% for g in groups %}
+            <div style="padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:rgba(6,10,19,0.45);display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+                <div>
+                    <div style="font-weight:600;display:flex;align-items:center;gap:8px;">
+                        {{ g.name }}
+                        <span class="badge badge-muted">{{ g.member_count }} 人</span>
+                    </div>
+                    <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">{{ g.description|default:"暂无分组说明" }}</div>
+                </div>
+                {% if request.user.is_admin_role %}
+                <form method="post" action="{% url 'group_delete' g.id %}" onsubmit="return confirm('确认删除运维组 {{ g.name }}？');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger btn-sm">删除</button>
+                </form>
+                {% endif %}
+            </div>
+            {% empty %}
+            <div style="text-align:center;color:var(--text-muted);padding:20px;">暂无运维组</div>
+            {% endfor %}
+
+            <div style="margin-top:8px;padding:12px 14px;border-radius:10px;background:rgba(99,102,241,0.08);border:1px solid rgba(99,102,241,0.22);font-size:12px;color:var(--text-secondary);">
+                <strong style="color:#a5b4fc;display:block;margin-bottom:4px;">角色权限矩阵</strong>
+                <div>• <strong>超级管理员</strong>：全模块读写、用户/组权限管理、Django Admin</div>
+                <div>• <strong>运维工程师</strong>：资产增删改、SSH 终端执行、指标采样、Token 管理</div>
+                <div>• <strong>只读访客</strong>：查看监控大屏、资产列表与审计日志，禁止写操作</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% if request.user.is_admin_role %}
+<div class="modal-backdrop" id="create-user-modal">
+    <div class="modal-panel" style="max-width:520px;">
+        <div class="modal-header">
+            <h3 class="card-title">新增系统用户</h3>
+            <button type="button" class="btn btn-ghost btn-icon" data-modal-close>&times;</button>
+        </div>
+        <form method="post" action="{% url 'user_create' %}">
+            {% csrf_token %}
+            <div class="modal-body">
+                {% for field in create_user_form %}
+                <div class="form-group">
+                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                </div>
+                {% endfor %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-modal-close>取消</button>
+                <button type="submit" class="btn btn-primary">创建账号</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal-backdrop" id="create-group-modal">
+    <div class="modal-panel" style="max-width:460px;">
+        <div class="modal-header">
+            <h3 class="card-title">新建运维组</h3>
+            <button type="button" class="btn btn-ghost btn-icon" data-modal-close>&times;</button>
+        </div>
+        <form method="post" action="{% url 'group_create' %}">
+            {% csrf_token %}
+            <div class="modal-body">
+                {% for field in create_group_form %}
+                <div class="form-group">
+                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                </div>
+                {% endfor %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-modal-close>取消</button>
+                <button type="submit" class="btn btn-primary">创建分组</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

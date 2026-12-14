@@ -1,7 +1,12 @@
-from django.conf.urls import include,url
-from views import *
+from django.urls import path
+
+from Log import views
 
 urlpatterns = [
-    url(r'get_log',get_log),
-    url(r'set_log',Logs),
+    path("", views.log_list, name="log_list"),
+    path("create/", views.log_create, name="log_create"),
+    path("export/", views.log_export, name="log_export"),
+    # Legacy 2017 compatibility
+    path("get_log", views.log_list),
+    path("set_log", views.log_list),
 ]

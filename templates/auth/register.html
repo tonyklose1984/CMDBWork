@@ -1,0 +1,46 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>注册账号 · CMDBWork v2.0</title>
+    <link rel="stylesheet" href="{% static 'css/cmdb.css' %}">
+</head>
+<body class="auth-page">
+<div class="auth-card" style="max-width:460px;">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px;">
+        <div class="brand-logo">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2">
+                <rect x="2" y="3" width="20" height="7" rx="2"/>
+                <rect x="2" y="14" width="20" height="7" rx="2"/>
+            </svg>
+        </div>
+        <div>
+            <div class="brand-title">创建 CMDBWork 账号</div>
+            <div class="brand-sub">密码采用 Django PBKDF2 加盐安全哈希</div>
+        </div>
+    </div>
+
+    <form method="post" action="{% url 'register' %}">
+        {% csrf_token %}
+        {% for field in form %}
+        <div class="form-group">
+            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+            <div style="color:#fb7185;font-size:12px;margin-top:4px;">{{ field.errors|striptags }}</div>
+            {% endif %}
+        </div>
+        {% endfor %}
+        <button type="submit" class="btn btn-primary" style="width:100%;padding:10px;margin-top:6px;">
+            注册账号
+        </button>
+    </form>
+
+    <div style="text-align:center;margin-top:14px;font-size:12.5px;color:var(--text-secondary);">
+        已有账号？<a href="{% url 'login' %}">返回登录</a>
+    </div>
+</div>
+</body>
+</html>

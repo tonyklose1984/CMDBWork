@@ -1,0 +1,309 @@
+{% extends "base.html" %}
+
+{% block topbar_extra %}
+<span class="badge badge-{{ server.env }}">{{ server.get_env_display }}</span>
+<span class="badge badge-{{ server.status }}"><span class="badge-dot"></span>{{ server.get_status_display }}</span>
+{% if server.is_local %}<span class="badge badge-local">本机真实节点</span>{% endif %}
+{% if server.is_demo %}<span class="badge badge-indigo">演示节点</span>{% endif %}
+{% endblock %}
+
+{% block content %}
+<!-- Hardware Profile Card -->
+<div class="card" style="margin-bottom:20px;">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title">{{ server.host }} <span class="mono" style="color:var(--cyan);font-weight:500;">{{ server.ip }}</span></h2>
+            <div class="card-sub">{{ server.region|default:"默认机房" }} · MAC: {{ server.mac|default:"未上报" }} · 最近心跳: {% if server.last_heartbeat %}{{ server.last_heartbeat|date:"Y-m-d H:i:s" }}{% else %}暂无{% endif %}</div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a href="{% url 'server_list' %}" class="btn btn-ghost btn-sm">&larr; 返回列表</a>
+            <a href="{% url 'web_shell' %}?server_id={{ server.id }}" class="btn btn-ghost btn-sm">独立终端</a>
+            {% if request.user.can_operate %}
+            <a href="{% url 'server_edit' server.id %}" class="btn btn-primary btn-sm">编辑资产</a>
+            {% endif %}
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="kv-grid">
+            <div class="kv-item">
+                <div class="kv-key">操作系统</div>
+                <div class="kv-val">{{ server.system|default:"-" }}</div>
+            </div>
+            <div class="kv-item">
+                <div class="kv-key">内核版本</div>
+                <div class="kv-val mono">{{ server.kernel|default:"-" }}</div>
+            </div>
+            <div class="kv-item">
+                <div class="kv-key">机型 / 架构</div>
+                <div class="kv-val">{{ server.model|default:"-" }}</div>
+            </div>
+            <div class="kv-item">
+                <div class="kv-key">SSH 端口</div>
+                <div class="kv-val mono">{{ server.ssh_port }}</div>
+            </div>
+            <div class="kv-item" style="grid-column:span 2;">
+                <div class="kv-key">处理器 ({{ server.cpu_cores }} 逻辑核)</div>
+                <div class="kv-val mono" style="font-size:12.5px;">{{ server.cpu|default:"-" }}</div>
+            </div>
+            <div class="kv-item">
+                <div class="kv-key">内存规格</div>
+                <div class="kv-val mono">{{ server.mem|default:"-" }}</div>
+            </div>
+            <div class="kv-item">
+                <div class="kv-key">磁盘规格</div>
+                <div class="kv-val mono">{{ server.disk|default:"-" }}</div>
+            </div>
+        </div>
+        {% if server.tags or server.notes %}
+        <div style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div>{% for tag in server.tag_list %}<span class="tag-chip">#{{ tag }}</span>{% endfor %}</div>
+            {% if server.notes %}<div style="font-size:12px;color:var(--text-secondary);">备注：{{ server.notes }}</div>{% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Real-time Multi-Metric ECharts -->
+<div class="card" style="margin-bottom:20px;">
+    <div class="card-header" style="flex-wrap:wrap;">
+        <div>
+            <h2 class="card-title">多维性能监控（CPU / 内存 / 磁盘）</h2>
+            <div class="card-sub" id="metric-status-text">
+                {% if latest_metric %}
+                最近采样 {{ latest_metric.time|date:"H:i:s" }} · CPU {{ latest_metric.cpuload|floatformat:1 }}% · 内存 {{ latest_metric.memload|floatformat:1 }}% · 磁盘 {{ latest_metric.diskload|floatformat:1 }}%
+                {% else %}
+                尚未采集监控指标
+                {% endif %}
+            </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            {% if request.user.can_operate %}
+                {% if server.is_local %}
+                <button type="button" class="btn btn-emerald btn-sm" id="btn-collect-local">⚡ 立即本机实时采样</button>
+                {% else %}
+                    {% if credentials %}
+                    <select id="metric-cred-select" class="input" style="width:auto;padding:5px 10px;font-size:12px;">
+                        {% for cred in credentials %}
+                        <option value="{{ cred.id }}">{{ cred.label }} ({{ cred.username }}:{{ cred.port }})</option>
+                        {% endfor %}
+                    </select>
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-collect-ssh">SSH 远端采集</button>
+                    {% endif %}
+                    {% if server.is_demo %}
+                    <button type="button" class="btn btn-emerald btn-sm" id="btn-collect-sim">⚡ 演示模拟采样</button>
+                    {% endif %}
+                {% endif %}
+            {% endif %}
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-refresh-chart">刷新图表</button>
+        </div>
+    </div>
+    <div class="card-body">
+        <div id="server-metrics-chart" class="chart-box-tall"></div>
+    </div>
+</div>
+
+<!-- Credentials & Inline SSH Executor -->
+<div class="grid-2">
+    <!-- SSH Credentials -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">SSH 托管凭据 <span class="badge badge-online">Fernet 加密存储</span></h2>
+                <div class="card-sub">明文密码仅在服务端执行时解密，永不下发至浏览器</div>
+            </div>
+            {% if request.user.can_operate %}
+            <button type="button" class="btn btn-primary btn-sm" data-modal-open="add-cred-modal">+ 绑定凭据</button>
+            {% endif %}
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>备注</th>
+                        <th>账号 / 端口</th>
+                        <th>认证方式</th>
+                        <th style="text-align:right;">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for cred in credentials %}
+                    <tr>
+                        <td style="font-weight:500;">{{ cred.label }}</td>
+                        <td class="mono">{{ cred.username }}:{{ cred.port }}</td>
+                        <td><span class="badge badge-info">{{ cred.get_auth_type_display }}</span></td>
+                        <td style="text-align:right;">
+                            {% if request.user.can_operate %}
+                            <form method="post" action="{% url 'credential_delete' server.id cred.id %}" style="display:inline;" onsubmit="return confirm('确认移除该 SSH 凭据？');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-danger btn-sm">移除</button>
+                            </form>
+                            {% else %}
+                            <span style="color:var(--text-muted);font-size:12px;">只读</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="4" style="text-align:center;color:var(--text-muted);padding:26px;">暂未绑定 SSH 凭据</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Inline SSH Quick Exec -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">快捷远程命令执行</h2>
+                <div class="card-sub">通过 Paramiko SSH 执行并自动记入审计日志</div>
+            </div>
+        </div>
+        <div class="card-body">
+            {% if request.user.can_operate and credentials %}
+            <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;">
+                <select id="inline-cred-id" class="input" style="width:auto;min-width:170px;">
+                    {% for cred in credentials %}
+                    <option value="{{ cred.id }}">{{ cred.username }}@{{ server.ip }}:{{ cred.port }}</option>
+                    {% endfor %}
+                </select>
+                <input type="text" id="inline-cmd-input" class="input mono" style="flex:1;min-width:180px;" placeholder="输入 Linux 命令，如 uptime / df -h">
+                <button type="button" class="btn btn-primary" id="inline-cmd-run">执行</button>
+            </div>
+            {% elif not request.user.can_operate %}
+            <div class="alert alert-info" style="margin-bottom:12px;">当前为只读访客角色，仅可查看审计历史。</div>
+            {% else %}
+            <div class="alert alert-warning" style="margin-bottom:12px;">请先在左侧添加该主机的 SSH 凭据，或前往 <a href="{% url 'web_shell' %}">Web 远程终端</a> 手动连接。</div>
+            {% endif %}
+
+            <div class="terminal-window">
+                <div class="terminal-header">
+                    <div class="term-dots"><span class="d-red"></span><span class="d-amber"></span><span class="d-green"></span></div>
+                    <span class="mono">{{ server.host }} ({{ server.ip }})</span>
+                </div>
+                <div class="terminal-output" id="inline-term-output" style="min-height:175px;max-height:240px;">等待执行命令...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add Credential Modal -->
+{% if request.user.can_operate %}
+<div class="modal-backdrop" id="add-cred-modal">
+    <div class="modal-panel" style="max-width:480px;">
+        <div class="modal-header">
+            <h3 class="card-title">绑定 SSH 加密凭据 · {{ server.host }}</h3>
+            <button type="button" class="btn btn-ghost btn-icon" data-modal-close>&times;</button>
+        </div>
+        <form method="post" action="{% url 'credential_add' server.id %}">
+            {% csrf_token %}
+            <div class="modal-body">
+                {% for field in cred_form %}
+                <div class="form-group">
+                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                </div>
+                {% endfor %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-ghost" data-modal-close>取消</button>
+                <button type="submit" class="btn btn-primary">加密保存</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const SERVER_ID = {{ server.id }};
+
+async function loadMetricsChart() {
+    try {
+        const resp = await fetch(`/api/v1/servers/${SERVER_ID}/metrics/?limit=30`);
+        const data = await resp.json();
+        if (data.status === "success") {
+            CMDBCharts.renderLineMetrics("server-metrics-chart", data);
+        }
+    } catch (err) {
+        console.error(err);
+    }
+}
+
+async function triggerCollect(mode) {
+    const payload = { mode };
+    const credSel = document.getElementById("metric-cred-select");
+    if (mode === "ssh" && credSel) {
+        payload.credential_id = credSel.value;
+    }
+    showToast("正在采集主机监控指标...", "info");
+    try {
+        const resp = await fetch(`/api/v1/servers/${SERVER_ID}/collect/`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCsrfToken(),
+            },
+            body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (resp.ok && data.status === "success") {
+            showToast(data.message, "success");
+            const st = document.getElementById("metric-status-text");
+            if (st && data.metric) {
+                st.textContent = `最近采样 ${data.metric.time} · CPU ${data.metric.cpuload}% · 内存 ${data.metric.memload}% · 磁盘 ${data.metric.diskload}%`;
+            }
+            await loadMetricsChart();
+        } else {
+            showToast(data.error || "采集失败", "error");
+        }
+    } catch (err) {
+        showToast("请求失败：" + err.message, "error");
+    }
+}
+
+async function runInlineCommand() {
+    const cmdEl = document.getElementById("inline-cmd-input");
+    const credEl = document.getElementById("inline-cred-id");
+    const outEl = document.getElementById("inline-term-output");
+    const cmd = (cmdEl?.value || "").trim();
+    if (!cmd) {
+        showToast("请输入命令", "error");
+        return;
+    }
+    outEl.textContent = `$ ${cmd}\n正在通过 SSH 执行...`;
+    try {
+        const resp = await fetch("/api/v1/ssh/execute/", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCsrfToken(),
+            },
+            body: JSON.stringify({ credential_id: credEl.value, command: cmd }),
+        });
+        const data = await resp.json();
+        if (data.ok) {
+            outEl.textContent = `$ ${cmd}\n${data.stdout || ""}${data.stderr ? "\n[STDERR]\n" + data.stderr : ""}\n[exit=${data.exit_code} · ${data.duration_ms}ms]`;
+            showToast("命令执行完成", "success");
+        } else {
+            outEl.textContent = `$ ${cmd}\n[ERROR] ${data.error || "执行失败"}`;
+            showToast(data.error || "SSH 执行失败", "error");
+        }
+    } catch (err) {
+        outEl.textContent = `[NETWORK ERROR] ${err.message}`;
+    }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    loadMetricsChart();
+    document.getElementById("btn-refresh-chart")?.addEventListener("click", loadMetricsChart);
+    document.getElementById("btn-collect-local")?.addEventListener("click", () => triggerCollect("local"));
+    document.getElementById("btn-collect-ssh")?.addEventListener("click", () => triggerCollect("ssh"));
+    document.getElementById("btn-collect-sim")?.addEventListener("click", () => triggerCollect("simulate"));
+    document.getElementById("inline-cmd-run")?.addEventListener("click", runInlineCommand);
+    document.getElementById("inline-cmd-input")?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); runInlineCommand(); }
+    });
+});
+</script>
+{% endblock %}

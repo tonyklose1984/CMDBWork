@@ -1,0 +1,231 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="grid-2-1">
+    <!-- Terminal Workbench -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">SSH 远程命令终端</h2>
+                <div class="card-sub">支持托管加密凭据直连或临时手动输入连接，所有执行自动记录审计日志</div>
+            </div>
+            <div style="display:flex;gap:6px;">
+                <button type="button" class="btn btn-primary btn-sm" id="tab-managed">托管凭据模式</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="tab-manual">手动连接模式</button>
+            </div>
+        </div>
+        <div class="card-body">
+            {% if not request.user.can_operate %}
+            <div class="alert alert-warning" style="margin-bottom:14px;">当前账号为只读访客角色，无法发起 SSH 远程命令执行。</div>
+            {% endif %}
+
+            <!-- Managed mode -->
+            <div id="panel-managed" class="form-group">
+                <label class="form-label">选择已托管主机凭据</label>
+                <select id="shell-cred-id" class="input">
+                    {% for cred in credentials %}
+                    <option value="{{ cred.id }}" {% if preselect_server_id and cred.service.id|stringformat:"s" == preselect_server_id %}selected{% endif %}>
+                        {{ cred.service.host }} ({{ cred.username }}@{{ cred.service.ip }}:{{ cred.port }}) — {{ cred.label }}
+                    </option>
+                    {% empty %}
+                    <option value="">暂无托管凭据，请切换到「手动连接模式」或在主机详情页绑定</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <!-- Manual mode -->
+            <div id="panel-manual" style="display:none;margin-bottom:14px;">
+                <div class="grid-2" style="gap:10px;margin-bottom:0;">
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label">目标主机 IP</label>
+                        <input type="text" id="m-host" class="input mono" placeholder="192.168.1.100">
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label">SSH 端口</label>
+                        <input type="number" id="m-port" class="input mono" value="22">
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label">用户名</label>
+                        <input type="text" id="m-user" class="input mono" placeholder="root">
+                    </div>
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label class="form-label">密码</label>
+                        <input type="password" id="m-pass" class="input" placeholder="不会落盘存储">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Command Input -->
+            <div style="display:flex;gap:8px;margin-bottom:10px;">
+                <input type="text" id="shell-cmd" class="input mono" placeholder="输入要在远端执行的 Shell 命令，例如: uname -a && uptime" {% if not request.user.can_operate %}disabled{% endif %}>
+                <button type="button" class="btn btn-primary" id="shell-run-btn" {% if not request.user.can_operate %}disabled{% endif %}>
+                    执行命令
+                </button>
+                <button type="button" class="btn btn-ghost" id="shell-clear-btn">清屏</button>
+            </div>
+
+            <!-- Quick Commands -->
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;align-items:center;">
+                <span style="font-size:11.5px;color:var(--text-muted);">快捷巡检：</span>
+                {% for label, cmd in quick_commands %}
+                <button type="button" class="btn btn-ghost btn-sm quick-cmd-btn" data-cmd="{{ cmd }}">{{ label }}</button>
+                {% endfor %}
+            </div>
+
+            <!-- Terminal Output -->
+            <div class="terminal-window">
+                <div class="terminal-header">
+                    <div class="term-dots"><span class="d-red"></span><span class="d-amber"></span><span class="d-green"></span></div>
+                    <span class="mono" id="term-status">CMDBWork Remote SSH Terminal · Ready</span>
+                </div>
+                <div class="terminal-output" id="shell-output">CMDBWork v2.0 SSH Terminal Ready.
+请选择托管凭据或切换到手动模式，输入命令后按 Enter 执行。
+</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent SSH Audit Trail -->
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h2 class="card-title">最近 SSH 执行审计</h2>
+                <div class="card-sub">自动同步至全局审计日志表</div>
+            </div>
+            <a href="{% url 'log_list' %}?category=ssh" class="btn btn-ghost btn-sm">全部</a>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>操作 / 目标</th>
+                        <th>状态</th>
+                    </tr>
+                </thead>
+                <tbody id="ssh-history-body">
+                {% for item in recent_ssh_logs %}
+                    <tr>
+                        <td>
+                            <div class="mono" style="font-size:12px;color:#e2e8f0;">{{ item.operation|truncatechars:42 }}</div>
+                            <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
+                                {{ item.user }} · {{ item.target }} · {{ item.time|date:"m-d H:i:s" }}
+                            </div>
+                        </td>
+                        <td><span class="badge badge-{{ item.status }}">{{ item.get_status_display }}</span></td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="2" style="text-align:center;color:var(--text-muted);padding:26px;">暂无 SSH 执行记录</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let shellMode = "managed";
+
+function switchMode(mode) {
+    shellMode = mode;
+    document.getElementById("panel-managed").style.display = mode === "managed" ? "block" : "none";
+    document.getElementById("panel-manual").style.display = mode === "manual" ? "block" : "none";
+    document.getElementById("tab-managed").className = mode === "managed" ? "btn btn-primary btn-sm" : "btn btn-ghost btn-sm";
+    document.getElementById("tab-manual").className = mode === "manual" ? "btn btn-primary btn-sm" : "btn btn-ghost btn-sm";
+}
+
+function escapeHtml(str) {
+    return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
+
+async function execShell() {
+    const cmdInput = document.getElementById("shell-cmd");
+    const out = document.getElementById("shell-output");
+    const statusBar = document.getElementById("term-status");
+    const cmd = cmdInput.value.trim();
+    if (!cmd) {
+        showToast("请输入要执行的命令", "error");
+        return;
+    }
+
+    const payload = { command: cmd };
+    if (shellMode === "managed") {
+        const cid = document.getElementById("shell-cred-id").value;
+        if (!cid) {
+            showToast("请先选择托管凭据或切换到手动模式", "error");
+            return;
+        }
+        payload.credential_id = cid;
+    } else {
+        payload.host = document.getElementById("m-host").value.trim();
+        payload.port = document.getElementById("m-port").value || 22;
+        payload.username = document.getElementById("m-user").value.trim();
+        payload.password = document.getElementById("m-pass").value;
+    }
+
+    statusBar.textContent = "Executing via Paramiko SSH...";
+    const entry = document.createElement("div");
+    entry.className = "term-entry";
+    entry.innerHTML = `<div class="term-prompt">$ ${escapeHtml(cmd)}</div><div>连接中...</div>`;
+    out.appendChild(entry);
+    out.scrollTop = out.scrollHeight;
+
+    try {
+        const resp = await fetch("/api/v1/ssh/execute/", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRFToken": getCsrfToken(),
+            },
+            body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (data.ok) {
+            entry.innerHTML =
+                `<div class="term-prompt">[${escapeHtml(data.target)}] $ ${escapeHtml(cmd)}</div>` +
+                (data.stdout ? `<div>${escapeHtml(data.stdout)}</div>` : "") +
+                (data.stderr ? `<div class="term-stderr">${escapeHtml(data.stderr)}</div>` : "") +
+                `<div class="term-meta">exit_code=${data.exit_code} · duration=${data.duration_ms}ms · 已写入审计日志</div>`;
+            statusBar.textContent = `Done (${data.duration_ms}ms) · exit=${data.exit_code}`;
+            showToast("命令执行完成", "success");
+        } else {
+            entry.innerHTML =
+                `<div class="term-prompt">[${escapeHtml(data.target || "SSH")}] $ ${escapeHtml(cmd)}</div>` +
+                `<div class="term-stderr">${escapeHtml(data.error || "执行失败")}</div>` +
+                `<div class="term-meta">failed · ${data.duration_ms || 0}ms · 已记录失败审计</div>`;
+            statusBar.textContent = "SSH Error";
+            showToast(data.error || "SSH 执行失败", "error");
+        }
+    } catch (err) {
+        entry.innerHTML = `<div class="term-prompt">$ ${escapeHtml(cmd)}</div><div class="term-stderr">网络异常: ${escapeHtml(err.message)}</div>`;
+        statusBar.textContent = "Network Error";
+    }
+    out.scrollTop = out.scrollHeight;
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    document.getElementById("tab-managed").addEventListener("click", () => switchMode("managed"));
+    document.getElementById("tab-manual").addEventListener("click", () => switchMode("manual"));
+    document.getElementById("shell-run-btn")?.addEventListener("click", execShell);
+    document.getElementById("shell-clear-btn").addEventListener("click", () => {
+        document.getElementById("shell-output").textContent = "Terminal cleared.\n";
+    });
+    document.getElementById("shell-cmd")?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); execShell(); }
+    });
+    document.querySelectorAll(".quick-cmd-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const inp = document.getElementById("shell-cmd");
+            if (inp) {
+                inp.value = btn.getAttribute("data-cmd");
+                inp.focus();
+            }
+        });
+    });
+});
+</script>
+{% endblock %}
